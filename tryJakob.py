@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Union
-from gurobipy import Model, GRB
+
+from gurobipy import GRB, Model, quicksum
 
 import pandas as pd
 
@@ -82,41 +83,157 @@ def testGurobi():
         print(f"Optimale Lösung: x={x.X}, y={y.X}")
         print(f"Optimaler Zielfunktionswert: {m.objVal}")
 
-def readDataFromInstance(instance: pd.DataFrame) -> None:
-    pass
-def readDataFromVehicles(vehicles: pd.DataFrame) -> None:
-    pass
+def readDataFromInstance(instance: pd.DataFrame):
+    """
+    Extrahiere alle relevanten Daten aus dem Instanz-DataFrame.
+    Gibt Dictionary mit den wichtigsten Listen/Dictionaries zurück.
+    """
+    # IDs der Orte (Depot und Kunden)
+    ids = instance["id"].tolist()
+
+    # Koordinaten
+    latitudes = instance["latitude"].tolist()
+    longitudes = instance["longitude"].tolist()
+
+    # Gewichte der Bestellungen (kann NaN für das Depot sein → fülle ggf. mit 0)
+    order_weights = instance["order_weight"].fillna(0).tolist()
     
-def solveUsingGurobi():
-    # Modell erstellen
-    model = Model("simple_lp")
-    data = load_instance_data(1)
+    # Time Windows (Window start und -ende, ggf. für das Depot NaN → fülle mit 0)
+    window_starts = instance["window_start"].fillna(0).tolist()
+    window_ends = instance["window_end"].fillna(0).tolist()
 
-    instance_data = readDataFromInstance()
-    vehicle_data = readDataFromVehicles()
+    # Delivery Duration (bspw. Haltezeit/Lieferzeit am Kunden)
+    delivery_durations = instance["delivery_duration"].fillna(0).tolist()
 
-    # Variablen
-    x = model.addVar(lb=0, name="x")  # lb = lower bound
-    y = model.addVar(lb=0, name="y")
+    # Macht Dictionary, das alles enthält
+    data = {
+        "ids": ids,
+        "latitudes": latitudes,
+        "longitudes": longitudes,
+        "order_weights": order_weights,
+        "window_starts": window_starts,
+        "window_ends": window_ends,
+        "delivery_durations": delivery_durations,
+        "n_nodes": len(ids), # kann hilfreich sein
+        "depot_id": ids[0] if len(ids) > 0 else None,
+        "customer_ids": ids[1:],  # alle außer Depot
+    }
+    return data
 
-    # Zielfunktion 
-    sumOverCosts = 0
-    R = 10 # should be number routes
-    for r in range(R):
-        sumOverCosts += cost_rental(r), cost_fuel(r), cost_radius(r)
-    model.setObjective(3*x + 5*y, GRB.MINIMIZE)
+def readDataFromVehicles(vehicles: pd.DataFrame):
+    """
+    Extrahiere alle relevanten Daten aus dem Vehicle-DataFrame.
+    Gibt Dictionary mit den wichtigsten Listen/Dictionaries zurück.
+    """
+    # Fahrzeug-IDs
+    familys = vehicles["family"].tolist()
 
-    # Nebenbedingungen
-    model.addConstr(2*x + y <= 8, "c1")
-    model.addConstr(x + 2*y <= 6, "c2")
+    # Maximalgewichte, Volumen, Kosten, Geschwindigkeit, usw.
+    max_capacities = vehicles["max_capacity"].tolist() if "max_capacity" in vehicles.columns else None
+    rental_costs = vehicles["rental_cost"].tolist() if "rental_cost" in vehicles.columns else None
+    fuel_costs = vehicles["fuel_cost"].tolist() if "fuel_cost" in vehicles.columns else None
+    radius_costs = vehicles["radius_cost"].tolist() if "radius_cost" in vehicles.columns else None
+    speeds = vehicles["speed"].tolist() if "speed" in vehicles.columns else None
+    parking_times = vehicles["parking_time"].tolist() if "parking_time" in vehicles.columns else None
 
-    # Optimierung starten
+    # Fourier-Koeffizienten (z.B. fourier_cos_0, ..., fourier_sin_3)
+    fourier_cos = []
+    fourier_sin = []
+    for i in range(4):
+        cos_col = f'fourier_cos_{i}'
+        sin_col = f'fourier_sin_{i}'
+        if cos_col in vehicles.columns:
+            fourier_cos.append(vehicles[cos_col].tolist())
+        if sin_col in vehicles.columns:
+            fourier_sin.append(vehicles[sin_col].tolist())
+
+    # Macht Dictionary, das alles enthält
+    data = {
+        "familys": familys,
+        "max_capacities": max_capacities,
+        "rental_costs": rental_costs,
+        "fuel_costs": fuel_costs,
+        "radius_costs": radius_costs,
+        "speeds": speeds,
+        "parking_times": parking_times,
+        "fourier_cos": fourier_cos,
+        "fourier_sin": fourier_sin,
+        "n_types": len(familys),
+    }
+    return data
+
+# # vehicles = {k: model.addVar(vtype=GRB.INTEGER, lb=0, ub=3, name=f"y_{k}") for k in range(maxNumberVehicules)}
+#     # if y == 0 => unnused, else used and number is family   
+
+#     # variables for all places: 
+#     x = {}
+#     for i in node_indices:
+#         for j in node_indices:
+#             if i == j:
+#                 continue
+#             x[i, j] = model.addVar(vtype=GRB.INTEGER, lb=0, ub=maxNumberVehicules + 1, name=f"x_{i}_{j}")
+#     # x: number by which vehicle this route is taken, maxNumVehicules+1 if not taken
+
+
+def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
+    """
+    Beispielhaftes VRP-Modell, das für jede mögliche Kante (i,j) und jedes
+    Fahrzeug eine Binärvariable anlegt und zusätzlich zählt, wie viele Kunden
+    ein Fahrzeug beliefert.
+    """
+    model = Model("vrp_demo")
+
+    raw_data = load_instance_data(instance_id)
+    instance_df = raw_data["instance"]
+    vehicles_df = raw_data["vehicles"]
+
+    instance_data = readDataFromInstance(instance_df)
+    vehicle_data = readDataFromVehicles(vehicles_df)
+
+    n_nodes = instance_data["n_nodes"]
+    node_indices = list(range(n_nodes))
+    customer_indices = node_indices[1:]  # Index 0 = Depot
+
+    vehicle_familys = vehicle_data["familys"]
+    if vehicle_familys is None or len(vehicle_familys) == 0:
+        vehicle_familys = list(range(vehicle_data["n_types"]))
+
+    # variables exactly like in taks: 
+    family_of_vehicle_used = {k: model.addVar(vtype=GRB.INTEGER, lb=0, ub=3, name=f"family_of_vehicle_used_{k}") for k in range(maxNumberVehicules)}
+
+    number_of_orders_served = {k: model.addVar(vtype=GRB.INTEGER, lb=0, ub=n_nodes, name=f"number_of_orders_served_{k}") for k in range(maxNumberVehicules)}
+
+    sequence
+
+    # constraint1: each order belongs to exactly one route
+
+    # Depot-Balance: Anzahl der Abfahrten vom Depot = Anzahl der Rückkehr zum Depot
+    for v in vehicle_familys:
+        model.addConstr(
+            quicksum(x[v, 0, j] for j in customer_indices)
+            == quicksum(x[v, j, 0] for j in customer_indices),
+            name=f"depot_balance_{v}",
+        )
+
+    # Länge der Route pro Fahrzeug bestimmen
+    for v in vehicles:
+        model.addConstr(
+            route_length[v] == quicksum(visit[v, j] for j in customer_indices),
+            name=f"route_length_{v}",
+        )
+
+    # Beispielhafte Zielfunktion: Minimiert Gesamtanzahl belieferten Kunden
+    model.setObjective(
+        quicksum(route_length[v] for v in vehicle_familys),
+        sense=GRB.MINIMIZE,
+    )
+
     model.optimize()
 
-    # Ergebnisse
     if model.status == GRB.OPTIMAL:
-        print(f"Optimale Lösung: x={x.X}, y={y.X}")
-        print(f"Optimaler Zielfunktionswert: {model.objVal}")
+        print("Optimale Anzahl belieferten Kunden pro Fahrzeug:")
+        for v in vehicle_familys:
+            print(f"  Fahrzeug {v}: {route_length[v].X}")
 
 
 
@@ -126,5 +243,7 @@ if __name__ == "__main__":
     # print(f"Loaded vehicle families: {len(data['vehicles'])}")
 
     testGurobi()
+    # Beispiel: VRP-Setup mit Fahrzeug-Routen-Variablen
+    solveUsingGurobi(1)
 
 
