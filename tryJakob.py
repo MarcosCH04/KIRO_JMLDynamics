@@ -203,7 +203,18 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
 
     number_of_orders_served = {k: model.addVar(vtype=GRB.INTEGER, lb=0, ub=n_nodes, name=f"number_of_orders_served_{k}") for k in range(maxNumberVehicules)}
 
-    sequence
+    # Erstelle Listen mit Gurobi Variablen der Länge number_of_orders_served,
+    # wobei der erste und der letzte Eintrag 0 sind und die anderen Variablen (1..n-2) in [1,10] liegen.
+    sequences = {}
+    for v in range(maxNumberVehicules):
+        seq_len = int(number_of_orders_served[v])
+        # Start mit minimal sinnvollem Wert (möglichst nah an number_of_orders_served)
+        seq_vars = []
+        seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=0, ub=0, name=f"sequence_{v}_0"))  # erster Eintrag ist 0
+        for i in range(1, seq_len - 1):
+            seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=1, ub=10, name=f"sequence_{v}_{i}"))
+        seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=0, ub=0, name=f"sequence_{v}_{seq_len-1}"))  # letzter Eintrag ist 0
+        sequences[v] = seq_vars
 
     # constraint1: each order belongs to exactly one route
 
