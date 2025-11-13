@@ -38,3 +38,8 @@ def eucl_dist(i,j,df):
     return np.sqrt(dx**2 + dy**2)
 
 
+def time(i,j,t,df,vehicule):
+    tau_f = manh_dist(i,j,df) / vehicule['speed'] + vehicule['parking_time'] # minutes
+    alpha = [vehicule[f'fourier_cos_{i}' for i in range(4)]]
+    beta  = [vehicule[f'fourier_sin_{i}' for i in range(4)]]
+    return tau_f*gamma_f(t,alpha,beta)
