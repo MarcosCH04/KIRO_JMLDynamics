@@ -43,12 +43,12 @@ def eucl_dist(i,j,df):
 
 
 def time(i,j,t,df,vehicule):
-    tau_f = manh_dist(i,j,df) / vehicule['speed'] + vehicule['parking_time'] # minutes
+    tau_f = manh_dist(i,j,df) / vehicule['speed'] + vehicule['parking_time'] # s
     alpha = [vehicule[f'fourier_cos_{i}'] for i in range(4)]
     beta  = [vehicule[f'fourier_sin_{i}'] for i in range(4)]
     return tau_f*gamma_f(t,alpha,beta)
 
-# route = {vehicule:f_i, parcours:[0,i_1,...,0],length:len(parcours)-2}
+# route = {vehicule:f_i, parcours:[0,i_1,...,0]}
 
 def cost_route(route,df,vehicule):
     cost =0
@@ -60,6 +60,7 @@ def cost_route(route,df,vehicule):
 
 def sol_csv(routes,filename):
     with open(filename, "w") as f:
+        f.write('family,' + ','.join([f'order_{i}' for i in range(1,max([len(r['parcours'])-1 for r in routes]))])+'\n')
         for entry in routes:
             trimmed = entry["parcours"][1:-1]
             row = [entry["vehicule"]] + trimmed
