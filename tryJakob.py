@@ -212,11 +212,59 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
         seq_vars = []
         seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=0, ub=0, name=f"sequence_{v}_0"))  # erster Eintrag ist 0
         for i in range(1, seq_len - 1):
-            seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=1, ub=10, name=f"sequence_{v}_{i}"))
+            seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=1, ub=n_nodes, name=f"sequence_{v}_{i}"))
         seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=0, ub=0, name=f"sequence_{v}_{seq_len-1}"))  # letzter Eintrag ist 0
         sequences[v] = seq_vars
 
+
     # constraint1: each order belongs to exactly one route
+
+    # 5.1 Chaque client exactement une fois
+    for i in customer_indices:
+        # Jede Order (i) darf genau in einer Route (genau ein Fahrzeug bedient sie)
+        model.addConstr(
+            quicksum(
+                sequences[i, j, v]
+                for v in range(maxNumberVehicules)
+                for j in node_indices
+                if j != i
+            ) == 1,
+            name=f"order_{i}_in_one_route"
+        )
+
+    # 5.2 Conservation de flux
+    for v in range(maxNumberVehicules):
+        for h in n_nodes:
+            model.addConstr(quicksum(sequences[i,h,v] for i in n_nodes if i!=h) ==
+                        quicksum(sequences[h,j,v] for j in n_nodes if j!=h))
+
+    # 5.3 Départ/arrivée au dépôt
+    for v in range(maxNumberVehicules):
+        model.addConstr(quicksum(sequences[0,j,v] for j in customer_indices) == y[v])
+        model.addConstr(quicksum(sequences[i,0,v] for i in customer_indices) == y[v])
+
+    num_fam = 3
+    # 5.4 Chaque véhicule utilise exactement une famille
+    for v in range(maxNumberVehicules):
+        model.addConstr(quicksum(fr[v,f] for f in range(num_fam)) == y[v])
+
+    # 5.5 Capacité
+    for v in range(maxNumberVehicules):
+        for i,j in [(i,j) for i in nodes for j in clients if i!=j]:
+            model.addConstr(q[j,v] >= q[i,v] + df.loc[j,'order_weight'] - 1e5*(1-x[i,j,v]))
+        model.addConstr(q[0,v] == 0)
+        model.addConstrs(q[i,v] <= quicksum(fr[v,f]*vehicules_df.loc[f,'max_capacity'] for f in range(num_fam))
+                    for i in clients)
+
+    # 5.6 Fenêtres temporelles
+    for v in range(maxNumberVehicules):
+        for i,j in [(i,j) for i in n_nodes for j in customer_indices if i!=j]:
+            model.addConstr(arrival[j,v] >= arrival[i,v] + quicksum(fr[v,f]*tau[i,j,f] for f in range(num_fam)) - 1e5*(1-x[i,j,v]))
+    for i in customer_indices:
+        for v in range(maxNumberVehicules):
+            model.addConstr(arrival[i,v] >= df.loc[i,'window_start'])
+            model.addConstr(arrival[i,v] <= df.loc[i,'window_end'])
+
 
     # Depot-Balance: Anzahl der Abfahrten vom Depot = Anzahl der Rückkehr zum Depot
     for v in vehicle_familys:
