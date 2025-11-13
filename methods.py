@@ -1,8 +1,5 @@
 import pandas as pd
 import numpy as np
-import csv
-
-
 
 def load_instance(name_file):
     return pd.read_csv(name_file)
