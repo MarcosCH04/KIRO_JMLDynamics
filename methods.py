@@ -4,6 +4,9 @@ import numpy as np
 def load_instance(name_file):
     return pd.read_csv(name_file)
 
+def load_vehicles():
+    return pd.read_csv('./instances/vehicles.csv')
+
 def gamma_f(t, alpha, beta):
     """
     alpha = [a0, a1, a2, a3], beta = [b0, b1, b2, b3].
@@ -50,8 +53,8 @@ def time(i,j,t,df,vehicule):
 def cost_route(route,df,vehicule):
     cost =0
     cost+= vehicule['rental_cost']
-    cost+= vehicule['fuel_cost'] * sum([manh_dist(route['parcours'][k],route['parcours'][k+1],df) for k in range(route['length']-1)])
-    cost+= vehicule['radius_cost'] * 1/4 * max([eucl_dist(route['parcours'][i],route['parcours'][j],df) for i in range(route['length']) for j in range(route['length'])])
+    cost+= vehicule['fuel_cost'] * sum([manh_dist(route['parcours'][k],route['parcours'][k+1],df) for k in range(len(route['parcours'])-1)])
+    cost+= vehicule['radius_cost'] * 1/4 * max([eucl_dist(route['parcours'][i],route['parcours'][j],df) for i in range(len(route['parcours'])) for j in range(len(route['parcours']))])
     return cost
 
 
