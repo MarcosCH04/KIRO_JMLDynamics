@@ -359,32 +359,33 @@ def sol_csv(routes,filename):
 
 # ----------------- EJEMPLO USO -----------------
 if __name__=='__main__':
-    df_points=pd.read_csv('./instances/instance_01.csv')
-    df_vehicles=pd.read_csv('./instances/vehicles.csv')
+    for kk in range(10,11):
+        df_points=pd.read_csv(f'./instances/instance_10.csv')
+        df_vehicles=pd.read_csv('./instances/vehicles.csv')
 
-    n_points = len(df_points)
-    D_manh = np.zeros((n_points,n_points))
-    D_eucl = np.zeros((n_points,n_points))
-    for i in range(n_points):
-        for j in range(n_points):
-            D_manh[i,j] = 6.371e6*2*np.pi/360*(abs(df_points.loc[i,'longitude']-df_points.loc[j,'longitude'])*math.cos(math.radians(df_points.loc[0,'latitude'])) + abs(df_points.loc[i,'latitude']-df_points.loc[j,'latitude']))
-            dx,dy = sphe_to_cart(df_points.loc[i,'longitude'],df_points.loc[i,'latitude'],df_points.loc[j,'longitude'],df_points.loc[j,'latitude'],df_points.loc[0,'latitude'])
-            D_eucl[i,j] = math.hypot(dx,dy)
+        n_points = len(df_points)
+        D_manh = np.zeros((n_points,n_points))
+        D_eucl = np.zeros((n_points,n_points))
+        for i in range(n_points):
+            for j in range(n_points):
+                D_manh[i,j] = 6.371e6*2*np.pi/360*(abs(df_points.loc[i,'longitude']-df_points.loc[j,'longitude'])*math.cos(math.radians(df_points.loc[0,'latitude'])) + abs(df_points.loc[i,'latitude']-df_points.loc[j,'latitude']))
+                dx,dy = sphe_to_cart(df_points.loc[i,'longitude'],df_points.loc[i,'latitude'],df_points.loc[j,'longitude'],df_points.loc[j,'latitude'],df_points.loc[0,'latitude'])
+                D_eucl[i,j] = math.hypot(dx,dy)
 
-    routes, travel_time_cache = build_initial_routes(df_points, df_vehicles, D_manh, D_eucl)
-    
-    # Suponiendo que ya tienes:
-    # - df_points: DataFrame con los clientes
-    # - df_vehicles: DataFrame con los vehículos
-    # - D_manh, D_eucl: matrices de distancia precomputadas
-    # - route: diccionario de la ruta {'vehicule': family, 'parcours': [0, ..., 0]}
-    cost_before = []
-    for route in routes:
-        veh = df_vehicles.loc[df_vehicles['family'] == route['vehicule']].iloc[0]
+        routes, travel_time_cache = build_initial_routes(df_points, df_vehicles, D_manh, D_eucl)
+        
+        # Suponiendo que ya tienes:
+        # - df_points: DataFrame con los clientes
+        # - df_vehicles: DataFrame con los vehículos
+        # - D_manh, D_eucl: matrices de distancia precomputadas
+        # - route: diccionario de la ruta {'vehicule': family, 'parcours': [0, ..., 0]}
+        cost_before = []
+        for route in routes:
+            veh = df_vehicles.loc[df_vehicles['family'] == route['vehicule']].iloc[0]
 
-        # Calcular coste de la ruta
-        cost_before.append(cost_route(route, df_points, veh, D_manh, D_eucl))
-        print(f"Coste de la ruta {routes.index(route)}: {cost_before[-1]}")
-    print(f'Costes base: {sum(cost_before)}')
+            # Calcular coste de la ruta
+            cost_before.append(cost_route(route, df_points, veh, D_manh, D_eucl))
+            print(f"Coste de la ruta {routes.index(route)}: {cost_before[-1]}")
+        print(f'Costes base: {sum(cost_before)}')
 
-    sol_csv(routes,'./solutions/vs_routes_01.csv')
+        sol_csv(routes,f'./solutions/vs_routes_10.csv')

@@ -225,6 +225,7 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
         vehicle_familys = list(range(vehicle_data["n_types"]))
 
 
+    num_fam = 3
     # --- 2. Pré-calcul travel_times pour chaque famille, t=0 approx
     tau = np.zeros(n_nodes, n_nodes, num_fam)
     for f in range(num_fam):
@@ -286,7 +287,6 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
         model.addConstr(quicksum(sequences[0,j,v] for j in customer_indices) == y[v])
         model.addConstr(quicksum(sequences[i,0,v] for i in customer_indices) == y[v])
 
-    num_fam = 3
     # 5.4 Chaque véhicule utilise exactement une famille
     for v in range(maxNumberVehicules):
         model.addConstr(quicksum(fr[v,f] for f in range(num_fam)) == y[v])
