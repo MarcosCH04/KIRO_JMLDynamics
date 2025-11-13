@@ -1,4 +1,5 @@
 from __future__ import annotations
+import numpy as np
 
 from pathlib import Path
 from typing import Union
@@ -175,6 +176,33 @@ def readDataFromVehicles(vehicles: pd.DataFrame):
 #     # x: number by which vehicle this route is taken, maxNumVehicules+1 if not taken
 
 
+raw_data = load_instance_data(1)
+instance_df = raw_data["instance"]
+vehicles_df = raw_data["vehicles"]
+
+def sphe_to_cart(theta1, phi1, theta2, phi2, phi0):
+    RHO = 6.371*1e6
+    dx = RHO*2*np.pi/360*(theta2 - theta1)
+    dy = RHO*np.cos(2*np.pi/360*phi0)*2*np.pi/360*(phi2 - phi1)
+    return dx, dy
+
+def manh_dist(i,j):
+    dx, dy = sphe_to_cart(instance_df.loc[i,'longitude'], instance_df.loc[i,'latitude'],
+                          instance_df.loc[j,'longitude'], instance_df.loc[j,'latitude'],
+                          instance_df.loc[0,'latitude'])
+    return abs(dx)+abs(dy)
+
+def eucl_dist(i,j):
+    dx, dy = sphe_to_cart(instance_df.loc[i,'longitude'], instance_df.loc[i,'latitude'],
+                          instance_df.loc[j,'longitude'], instance_df.loc[j,'latitude'],
+                          instance_df.loc[0,'latitude'])
+    return np.sqrt(dx**2 + dy**2)
+
+def gamma_f(t, alpha, beta):
+    omega = 2*np.pi/86400
+    return sum([alpha[i]*np.cos(i*omega*t) + beta[i]*np.sin(i*omega*t) for i in range(4)])
+
+
 def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
     """
     Beispielhaftes VRP-Modell, das für jede mögliche Kante (i,j) und jedes
@@ -183,9 +211,7 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
     """
     model = Model("vrp_demo")
 
-    raw_data = load_instance_data(instance_id)
-    instance_df = raw_data["instance"]
-    vehicles_df = raw_data["vehicles"]
+
 
     instance_data = readDataFromInstance(instance_df)
     vehicle_data = readDataFromVehicles(vehicles_df)
@@ -198,6 +224,20 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
     if vehicle_familys is None or len(vehicle_familys) == 0:
         vehicle_familys = list(range(vehicle_data["n_types"]))
 
+
+    # --- 2. Pré-calcul travel_times pour chaque famille, t=0 approx
+    tau = np.zeros(n_nodes, n_nodes, num_fam)
+    for f in range(num_fam):
+        veh = vehicles_df.iloc[f]
+        alpha = [veh[f'fourier_cos_{k}'] for k in range(4)]
+        beta  = [veh[f'fourier_sin_{k}'] for k in range(4)]
+        for i in n_nodes:
+            for j in n_nodes:
+                if i != j:
+                    tau[i,j,f] = (manh_dist(i,j)/veh['speed'] + veh['parking_time'])*gamma_f(0, alpha, beta)
+
+                    
+                    
     # variables exactly like in taks: 
     family_of_vehicle_used = {k: model.addVar(vtype=GRB.INTEGER, lb=0, ub=3, name=f"family_of_vehicle_used_{k}") for k in range(maxNumberVehicules)}
 
@@ -216,6 +256,9 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
         seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=0, ub=0, name=f"sequence_{v}_{seq_len-1}"))  # letzter Eintrag ist 0
         sequences[v] = seq_vars
 
+    arrival = model.addVars(n_nodes, maxNumberVehicules, lb=0, name="arrival")
+    q = model.addVars(n_nodes, maxNumberVehicules, lb=0, name="q")
+    fr = model.addVars(maxNumberVehicules, num_fam, vtype=GRB.BINARY, name="fr")
 
     # constraint1: each order belongs to exactly one route
 
@@ -250,49 +293,85 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
 
     # 5.5 Capacité
     for v in range(maxNumberVehicules):
-        for i,j in [(i,j) for i in nodes for j in clients if i!=j]:
-            model.addConstr(q[j,v] >= q[i,v] + df.loc[j,'order_weight'] - 1e5*(1-x[i,j,v]))
+        for i,j in [(i,j) for i in n_nodes for j in customer_indices if i!=j]:
+            model.addConstr(q[j,v] >= q[i,v] + instance_df.loc[j,'order_weight'] - 1e5*(1-x[i,j,v]))
         model.addConstr(q[0,v] == 0)
-        model.addConstrs(q[i,v] <= quicksum(fr[v,f]*vehicules_df.loc[f,'max_capacity'] for f in range(num_fam))
-                    for i in clients)
+        model.addConstrs(q[i,v] <= quicksum(fr[v,f]*vehicles_df.loc[f,'max_capacity'] for f in range(num_fam))
+                    for i in customer_indices)
 
     # 5.6 Fenêtres temporelles
     for v in range(maxNumberVehicules):
         for i,j in [(i,j) for i in n_nodes for j in customer_indices if i!=j]:
-            model.addConstr(arrival[j,v] >= arrival[i,v] + quicksum(fr[v,f]*tau[i,j,f] for f in range(num_fam)) - 1e5*(1-x[i,j,v]))
+            model.addConstr(arrival[j,v] >= arrival[i,v] + quicksum(fr[v,f]*tau[i,j,f] for f in range(num_fam)) - 1e5*(1-sequences[i,j,v]))
     for i in customer_indices:
         for v in range(maxNumberVehicules):
-            model.addConstr(arrival[i,v] >= df.loc[i,'window_start'])
-            model.addConstr(arrival[i,v] <= df.loc[i,'window_end'])
+            model.addConstr(arrival[i,v] >= instance_df.loc[i,'window_start'])
+            model.addConstr(arrival[i,v] <= instance_df.loc[i,'window_end'])
 
 
     # Depot-Balance: Anzahl der Abfahrten vom Depot = Anzahl der Rückkehr zum Depot
     for v in vehicle_familys:
         model.addConstr(
-            quicksum(x[v, 0, j] for j in customer_indices)
-            == quicksum(x[v, j, 0] for j in customer_indices),
+            quicksum(sequences[v, 0, j] for j in customer_indices)
+            == quicksum(sequences[v, j, 0] for j in customer_indices),
             name=f"depot_balance_{v}",
         )
 
-    # Länge der Route pro Fahrzeug bestimmen
-    for v in vehicles:
-        model.addConstr(
-            route_length[v] == quicksum(visit[v, j] for j in customer_indices),
-            name=f"route_length_{v}",
-        )
 
-    # Beispielhafte Zielfunktion: Minimiert Gesamtanzahl belieferten Kunden
-    model.setObjective(
-        quicksum(route_length[v] for v in vehicle_familys),
-        sense=GRB.MINIMIZE,
-    )
+    
+    # --- 6. Fonction objectif : rental + fuel + radius (approximation)
+    fuel_expr = quicksum(sequences[i,j,v]*quicksum(fr[v,f]*vehicles_df.loc[f,'fuel_cost'] for f in range(num_fam))*manh_dist(i,j)
+                        for i in n_nodes for j in n_nodes if i!=j for v in range(maxNumberVehicules))
 
+    rental_expr = quicksum(family_of_vehicle_used[v]*quicksum(fr[v,f]*vehicles_df.loc[f,'rental_cost'] for f in range(num_fam))
+                        for v in range(maxNumberVehicules))
+
+    # radius_expr = pré-calculé après solution
+    model.setObjective(fuel_expr + rental_expr, GRB.MINIMIZE)
+
+    # --- 7. Résolution
+    model.Params.TimeLimit = 600  # 10 minutes
     model.optimize()
 
-    if model.status == GRB.OPTIMAL:
-        print("Optimale Anzahl belieferten Kunden pro Fahrzeug:")
-        for v in vehicle_familys:
-            print(f"  Fahrzeug {v}: {route_length[v].X}")
+    # --- 8. Génération routes.csv
+    routes = []
+    for v in range(maxNumberVehicules):
+        if family_of_vehicle_used[v].X > 0.5:
+            f_choice = np.argmax([fr[v,f].X for f in range(num_fam)])
+            parcours = [0]
+            current = 0
+            visited = set()
+            while True:
+                next_nodes = [j for j in n_nodes if j!=current and sequences[current,j,v].X > 0.5 and j not in visited]
+                if not next_nodes:
+                    parcours.append(0)
+                    break
+                nxt = next_nodes[0]
+                parcours.append(nxt)
+                visited.add(nxt)
+                current = nxt
+            routes.append({"vehicule": f_choice, "parcours": parcours})
+
+    with open("routes.csv","w") as f:
+        max_len = max(len(r["parcours"])-2 for r in routes)
+        for r in routes:
+            row = [r["vehicule"]] + r["parcours"][1:-1]
+            row += [""]*(max_len - len(r["parcours"][1:-1]))
+            f.write(",".join(map(str,row))+"\n")
+
+
+    # # Beispielhafte Zielfunktion: Minimiert Gesamtanzahl belieferten Kunden
+    # model.setObjective(
+    #     quicksum(route_length[v] for v in vehicle_familys),
+    #     sense=GRB.MINIMIZE,
+    # )
+
+    # model.optimize()
+
+    # if model.status == GRB.OPTIMAL:
+    #     print("Optimale Anzahl belieferten Kunden pro Fahrzeug:")
+    #     for v in vehicle_familys:
+    #         print(f"  Fahrzeug {v}: {route_length[v].X}")
 
 
 
@@ -301,7 +380,7 @@ if __name__ == "__main__":
     # print(f"Loaded instance rows: {len(data['instance'])}")
     # print(f"Loaded vehicle families: {len(data['vehicles'])}")
 
-    testGurobi()
+    # testGurobi()
     # Beispiel: VRP-Setup mit Fahrzeug-Routen-Variablen
     solveUsingGurobi(1)
 
