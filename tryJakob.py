@@ -212,7 +212,7 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
         seq_vars = []
         seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=0, ub=0, name=f"sequence_{v}_0"))  # erster Eintrag ist 0
         for i in range(1, seq_len - 1):
-            seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=1, ub=10, name=f"sequence_{v}_{i}"))
+            seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=1, ub=n_nodes, name=f"sequence_{v}_{i}"))
         seq_vars.append(model.addVar(vtype=GRB.INTEGER, lb=0, ub=0, name=f"sequence_{v}_{seq_len-1}"))  # letzter Eintrag ist 0
         sequences[v] = seq_vars
 
