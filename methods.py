@@ -9,3 +9,32 @@ def gamma_f(t, alpha, beta):
     """
     omega = 2*np.pi
     return sum([alpha[i]*np.cos(i*omega*t) + beta[i]*np.sin(i*omega*t) for i in range(4)])
+
+def sphe_to_cart(theta1,phi1,theta2,phi2,phi0):
+    RHO = 6.371 * 10**6 # m
+    dx = RHO*2*np.pi/360 * (phi2-phi1)
+    dy = RHO*(np.cos(2*np.pi/360*phi0)) * 2*np.pi/360 * (theta2-theta1)
+    return dx, dy
+
+def manh_dist(i,j,df):
+    """i,j indices of goals in df"""
+    theta1 = df.loc[i,'longitude']
+    phi1 = df.loc[i,'latitude']
+    theta2 = df.loc[j,'longitude']
+    phi2 = df.loc[j,'latitude']
+    phi0 =df.loc[0,'latitude']
+    dx,dy = sphe_to_cart(theta1,phi1,theta2,phi2,phi0)
+    return abs(dx) + abs(dy)
+
+
+def eucl_dist(i,j,df):
+    """i,j indices of goals in df"""
+    theta1 = df.loc[i,'longitude']
+    phi1 = df.loc[i,'latitude']
+    theta2 = df.loc[j,'longitude']
+    phi2 = df.loc[j,'latitude']
+    phi0 =df.loc[0,'latitude']
+    dx,dy = sphe_to_cart(theta1,phi1,theta2,phi2,phi0)
+    return np.sqrt(dx**2 + dy**2)
+
+
