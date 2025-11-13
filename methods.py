@@ -1,5 +1,9 @@
 import pandas as pd
 import numpy as np
+import csv
+
+
+
 def load_instance(name_file):
     return pd.read_csv(name_file)
 
@@ -54,4 +58,12 @@ def cost_route(route,df,vehicule):
     return cost
 
 
+def sol_csv(routes,filename):
+    with open(filename, "w") as f:
+        for entry in routes:
+            trimmed = entry["parcours"][1:-1]
+            row = [entry["vehicule"]] + trimmed
+            
+            f.write(f'{",".join(map(str, row))}\n')
 
+        
