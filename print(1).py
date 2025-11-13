@@ -3,8 +3,8 @@ import numpy as np
 from gurobipy import Model, GRB, quicksum
 
 # --- 0. Charger les données
-df = pd.read_csv("instance.csv")
-vehicules_df = pd.read_csv("vehicules.csv")
+df = pd.read_csv("instances/instance_01.csv")
+vehicules_df = pd.read_csv("instances/vehicles.csv")
 
 clients = df.index[1:]  # tous sauf dépôt
 nodes = df.index
@@ -32,7 +32,8 @@ def eucl_dist(i,j):
 
 def gamma_f(t, alpha, beta):
     omega = 2*np.pi/86400
-    return sum([alpha[i]*np.cos(i*omega*t) + beta[i]*np.sin(i*omega*t) for i in range(4)])
+    # Fix: use i*omega*t instead of i*omega
+    return sum([alpha[i]*np.cos(i * omega * t) + beta[i]*np.sin(i * omega * t) for i in range(4)])
 
 def travel_time(i,j,t,vehicule):
     tau = manh_dist(i,j)/vehicule['speed'] + vehicule['parking_time']
