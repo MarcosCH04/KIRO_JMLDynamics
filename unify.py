@@ -124,7 +124,7 @@ def sol_csv(routes,filename):
 
 # ----------------- EJEMPLO USO -----------------
 if __name__=='__main__':
-    for i in range(1,11):
+    for i in range(1,2):
         if i == 10:
             st = '10'
         else:
@@ -135,4 +135,24 @@ if __name__=='__main__':
         # ajustar unidades si necesario (ventanas y duraciones ya en s, velocidad en m/s, parking_time en s)
 
         routes=build_routes(df_pts,df_veh)
-        sol_csv(routes,f'./solutions/routes_{st}.csv')
+        #sol_csv(routes,f'./solutions/routes_{st}.csv')
+    df_points=pd.read_csv('./instances/instance_01.csv')
+    df_vehicles=pd.read_csv('./instances/vehicles.csv')
+
+    n_points = len(df_points)
+    D_manh = np.zeros((n_points,n_points))
+    D_eucl = np.zeros((n_points,n_points))
+    for i in range(n_points):
+        for j in range(n_points):
+            D_manh[i,j] = 6.371e6*2*np.pi/360*(abs(df_points.loc[i,'longitude']-df_points.loc[j,'longitude'])*math.cos(math.radians(df_points.loc[0,'latitude'])) + abs(df_points.loc[i,'latitude']-df_points.loc[j,'latitude']))
+            dx,dy = sphe_to_cart(df_points.loc[i,'longitude'],df_points.loc[i,'latitude'],df_points.loc[j,'longitude'],df_points.loc[j,'latitude'],df_points.loc[0,'latitude'])
+            D_eucl[i,j] = math.hypot(dx,dy)
+
+    cost_before=[]
+    for route in routes:
+        veh = df_vehicles.loc[df_vehicles['family'] == route['vehicule']].iloc[0]
+
+        # Calcular coste de la ruta
+        cost_before.append(cost_route(route, df_points, veh))
+        print(f"Coste de la ruta {routes.index(route)}: {cost_before[-1]}")
+    print(f'Costes base: {sum(cost_before)}')
