@@ -233,22 +233,23 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
         )
 
     # 5.2 Conservation de flux
-    for v in range(max_vehicules):
-        for h in nodes:
-            model.addConstr(quicksum(x[i,h,v] for i in nodes if i!=h) ==
-                        quicksum(x[h,j,v] for j in nodes if j!=h))
+    for v in range(maxNumberVehicules):
+        for h in n_nodes:
+            model.addConstr(quicksum(sequences[i,h,v] for i in n_nodes if i!=h) ==
+                        quicksum(sequences[h,j,v] for j in n_nodes if j!=h))
 
     # 5.3 Départ/arrivée au dépôt
-    for v in range(max_vehicules):
-        model.addConstr(quicksum(x[0,j,v] for j in clients) == y[v])
-        model.addConstr(quicksum(x[i,0,v] for i in clients) == y[v])
+    for v in range(maxNumberVehicules):
+        model.addConstr(quicksum(sequences[0,j,v] for j in customer_indices) == y[v])
+        model.addConstr(quicksum(sequences[i,0,v] for i in customer_indices) == y[v])
 
+    num_fam = 3
     # 5.4 Chaque véhicule utilise exactement une famille
-    for v in range(max_vehicules):
+    for v in range(maxNumberVehicules):
         model.addConstr(quicksum(fr[v,f] for f in range(num_fam)) == y[v])
 
     # 5.5 Capacité
-    for v in range(max_vehicules):
+    for v in range(maxNumberVehicules):
         for i,j in [(i,j) for i in nodes for j in clients if i!=j]:
             model.addConstr(q[j,v] >= q[i,v] + df.loc[j,'order_weight'] - 1e5*(1-x[i,j,v]))
         model.addConstr(q[0,v] == 0)
@@ -256,11 +257,11 @@ def solveUsingGurobi(instance_id: Union[int, str] = 1, maxNumberVehicules = 10):
                     for i in clients)
 
     # 5.6 Fenêtres temporelles
-    for v in range(max_vehicules):
-        for i,j in [(i,j) for i in nodes for j in clients if i!=j]:
+    for v in range(maxNumberVehicules):
+        for i,j in [(i,j) for i in n_nodes for j in customer_indices if i!=j]:
             model.addConstr(arrival[j,v] >= arrival[i,v] + quicksum(fr[v,f]*tau[i,j,f] for f in range(num_fam)) - 1e5*(1-x[i,j,v]))
-    for i in clients:
-        for v in range(max_vehicules):
+    for i in customer_indices:
+        for v in range(maxNumberVehicules):
             model.addConstr(arrival[i,v] >= df.loc[i,'window_start'])
             model.addConstr(arrival[i,v] <= df.loc[i,'window_end'])
 
